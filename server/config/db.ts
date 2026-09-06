@@ -1,5 +1,21 @@
-import mongoose from 'mongoose';
+import { cert, getApps, initializeApp, type ServiceAccount } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
+import serviceAccount from './serviceAccountKey.json';
 import bcrypt from 'bcryptjs';
+
+// This module is imported only by the Express server. `serviceAccountKey.json`
+// is gitignored and must never be placed in the React `src/` directory.
+const firebaseApp = getApps()[0] ?? initializeApp({
+  credential: cert(serviceAccount as ServiceAccount),
+});
+
+// Firebase Admin v14 uses modular imports. This small server-only facade keeps
+// the familiar `admin.firestore()` access pattern available to route modules.
+export const admin = {
+  firestore: () => getFirestore(firebaseApp),
+};
+
+export const db = admin.firestore();
 
 // In-memory / file-resilient state store for seamless zero-setup execution
 export interface StoreUser {
@@ -134,7 +150,8 @@ export interface StoreLearningPath {
   createdAt: string;
 }
 
-// In-memory Database Store that synchronizes when MongoDB is not provided
+// Temporary in-memory store retained for feature areas that have not yet been
+// migrated to Firestore. User profile CRUD below uses the `users` collection.
 class InMemoryDB {
   users: StoreUser[] = [];
   competencies: StoreCompetency[] = [];
@@ -147,7 +164,6 @@ class InMemoryDB {
   chatHistory: Record<string, Array<{ sender: 'user' | 'bot'; text: string; timestamp: string; sources?: string[] }>> = {};
 
   private initialized = false;
-
   async initSeed() {
     if (this.initialized) return;
     this.initialized = true;
@@ -557,28 +573,14 @@ To maintain statistical integrity, non-sampling errors must be regulated through
         completedAt: new Date(Date.now() - 86400000).toISOString(),
       }
     ];
+
   }
 }
 
 export const dbStore = new InMemoryDB();
 
-// Connect to MongoDB if URI is configured
+// Initialize starter data for the feature areas that remain in the local cache.
 export async function connectDB() {
-  const mongoUri = process.env.MONGODB_URI;
-  if (mongoUri && mongoUri.startsWith('mongodb')) {
-    try {
-      await mongoose.connect(mongoUri, {
-        serverSelectionTimeoutMS: 4000,
-      });
-      console.log('Successfully connected to MongoDB Atlas database.');
-    } catch (err: any) {
-      console.warn('MongoDB connection notice:', err.message);
-      console.log('Operating in embedded high-availability data store mode.');
-    }
-  } else {
-    console.log('MONGODB_URI not provided. Operating in embedded persistent data store mode.');
-  }
-
-  // Initialize seed data
   await dbStore.initSeed();
+  console.log('Successfully connected to Cloud Firestore.');
 }

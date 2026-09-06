@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { dbStore, StoreCompetency, StoreUser } from '../config/db';
+import { db, dbStore, StoreCompetency, StoreUser } from '../config/db';
 import { AuthRequest, JWT_SECRET } from '../middleware/auth';
 import { performSkillGapAnalysis } from '../services/skillGapService';
 import { igotService } from '../services/igotService';
@@ -18,16 +18,17 @@ export async function register(req: Request, res: Response) {
       return res.status(400).json({ success: false, message: 'Name, email, and password are required.' });
     }
 
-    const existingUser = dbStore.users.find(u => u.email.toLowerCase() === email.toLowerCase());
-    if (existingUser) {
+    const normalizedEmail = email.toLowerCase();
+    const existingUser = await db.collection('users').where('email', '==', normalizedEmail).limit(1).get();
+    if (!existingUser.empty) {
       return res.status(400).json({ success: false, message: 'An account with this email address already exists.' });
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
     const newUser: StoreUser = {
-      _id: `usr_${Date.now()}`,
+      _id: '',
       name,
-      email: email.toLowerCase(),
+      email: normalizedEmail,
       passwordHash,
       role: role === 'Admin' ? 'Admin' : 'Learner',
       department: department || 'National Statistical Office (NSO)',
@@ -45,7 +46,9 @@ export async function register(req: Request, res: Response) {
       createdAt: new Date().toISOString(),
     };
 
-    dbStore.users.push(newUser);
+    const userRef = db.collection('users').doc();
+    newUser._id = userRef.id;
+    await userRef.set(newUser);
 
     const token = jwt.sign(
       { userId: newUser._id, email: newUser.email, role: newUser.role, name: newUser.name },
@@ -82,10 +85,12 @@ export async function login(req: Request, res: Response) {
       return res.status(400).json({ success: false, message: 'Please enter both email and password.' });
     }
 
-    const user = dbStore.users.find(u => u.email.toLowerCase() === email.toLowerCase());
-    if (!user) {
+    const normalizedEmail = email.toLowerCase();
+    const usersSnapshot = await db.collection('users').where('email', '==', normalizedEmail).limit(1).get();
+    if (usersSnapshot.empty) {
       return res.status(401).json({ success: false, message: 'Invalid credentials. User not found.' });
     }
+    const user = usersSnapshot.docs[0].data() as StoreUser;
 
     const isMatch = await bcrypt.compare(password, user.passwordHash);
     if (!isMatch) {
@@ -123,10 +128,14 @@ export async function login(req: Request, res: Response) {
 export async function getProfile(req: AuthRequest, res: Response) {
   try {
     const userId = req.user?.userId;
-    const user = dbStore.users.find(u => u._id === userId);
-    if (!user) {
+    if (!userId) {
+      return res.status(401).json({ success: false, message: 'Authentication is required.' });
+    }
+    const userSnapshot = await db.collection('users').doc(userId).get();
+    if (!userSnapshot.exists) {
       return res.status(404).json({ success: false, message: 'User not found.' });
     }
+    const user = userSnapshot.data() as StoreUser;
 
     return res.json({
       success: true,
@@ -151,20 +160,28 @@ export async function getProfile(req: AuthRequest, res: Response) {
 export async function updateProfile(req: AuthRequest, res: Response) {
   try {
     const userId = req.user?.userId;
-    const user = dbStore.users.find(u => u._id === userId);
-    if (!user) {
+    if (!userId) {
+      return res.status(401).json({ success: false, message: 'Authentication is required.' });
+    }
+    const userRef = db.collection('users').doc(userId);
+    const userSnapshot = await userRef.get();
+    if (!userSnapshot.exists) {
       return res.status(404).json({ success: false, message: 'User not found.' });
     }
 
     const { name, department, designation, experience, education, careerGoals } = req.body;
-    if (name) user.name = name;
-    if (department) user.department = department;
-    if (designation) user.designation = designation;
-    if (experience) user.experience = experience;
-    if (education) user.education = education;
-    if (Array.isArray(careerGoals)) user.careerGoals = careerGoals;
+    const updates: Partial<Pick<StoreUser, 'name' | 'department' | 'designation' | 'experience' | 'education' | 'careerGoals'>> = {};
+    if (name) updates.name = name;
+    if (department) updates.department = department;
+    if (designation) updates.designation = designation;
+    if (experience) updates.experience = experience;
+    if (education) updates.education = education;
+    if (Array.isArray(careerGoals)) updates.careerGoals = careerGoals;
 
-    return res.json({ success: true, message: 'Profile updated successfully.', user });
+    if (Object.keys(updates).length > 0) await userRef.update(updates);
+    const updatedUser = (await userRef.get()).data() as StoreUser;
+
+    return res.json({ success: true, message: 'Profile updated successfully.', user: updatedUser });
   } catch (err: any) {
     return res.status(500).json({ success: false, message: err.message });
   }

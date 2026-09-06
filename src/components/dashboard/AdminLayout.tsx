@@ -147,7 +147,7 @@ export const AdminLayout: React.FC = () => {
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-2 text-xs text-slate-600">
               <Database className="w-3.5 h-3.5 text-blue-600" />
-              <span>Vector Search: <strong>Active (MongoDB Atlas)</strong></span>
+              <span>Database: <strong>Cloud Firestore</strong></span>
             </div>
             <button
               onClick={() => navigate('/learner')}

@@ -65,7 +65,7 @@ export const Footer: React.FC = () => {
         <div className="pt-8 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-4">
           <p>© 2026 SkillSphere AI – Smart India Hackathon. Capacity Building for Official Statistics.</p>
           <div className="flex items-center gap-6">
-            <span>Built with RAG, Gemini AI, Express, and MongoDB Vector Search</span>
+            <span>Built with RAG, Gemini AI, Express, and Firebase</span>
             <span>Version 1.0.0 (Production)</span>
           </div>
         </div>

@@ -36,13 +36,13 @@ Browser (React 19 + TypeScript + Tailwind + React Router)
   |  axios requests with Bearer JWT from localStorage
   v
 Express server (server.ts, port 3000)
-  |-- /api/* routes -> controllers -> in-memory dbStore
+  |-- /api/* routes -> controllers -> Cloud Firestore user profiles + local feature cache
   |                              |-- optional Gemini: chat, embeddings, quiz, roadmap
   |                              `-- optional iGOT API: live course catalogue
   `-- Vite middleware in development / built SPA files in production
 ```
 
-Important implementation detail: `server/models/index.ts` defines Mongoose schemas, and `connectDB()` may connect to MongoDB, but the controllers read and write **only** `dbStore` from `server/config/db.ts`. MongoDB is therefore not persistence for current application features.
+Important implementation detail: authentication and profile controllers use the Cloud Firestore `users` collection. Remaining feature areas continue to use the local `dbStore` cache until their routes are migrated.
 
 ## 4. Repository map
 
@@ -51,7 +51,7 @@ Important implementation detail: `server/models/index.ts` defines Mongoose schem
 | `server.ts` | Express boot, body limits (30 MB), database startup, `/api/health`, Vite/production SPA hosting. It currently hard-codes port `3000`. |
 | `server/routes/apiRoutes.ts` | Complete HTTP route and middleware map. |
 | `server/controllers/apiControllers.ts` | API behaviour and response bodies; this is the main backend business layer. |
-| `server/config/db.ts` | In-memory store, all seed users/courses/quiz data, optional Mongo connection. |
+| `server/config/db.ts` | Cloud Firestore Admin SDK initialization using the local service-account file, plus starter cache data for unmigrated features. |
 | `server/services/skillGapService.ts` | Role benchmarks and deterministic skill-gap calculation. |
 | `server/services/igotService.ts` | Optional live iGOT catalogue, 10-minute memory cache, demo-catalogue fallback, recommendation scoring. |
 | `server/services/ragService.ts` | Text cleaning, 150-word chunks with 30-word overlap, indexing and similarity retrieval. |
@@ -145,7 +145,7 @@ Copy `.env.example` to `.env.local`; do not commit `.env.local`. The Express ser
 | `IGOT_API_ENABLED`, `IGOT_API_BASE_URL`, `IGOT_API_KEY` | Enables live iGOT course fetch only when enabled is `true`/`1` and the key is non-empty/non-sample. |
 | `IGOT_COURSE_LINKS_JSON` | Optional JSON object mapping a local `courseId` to its exact verified iGOT course URL. It makes prototype catalogue buttons open that course rather than the iGOT home page. |
 | `JWT_SECRET` | Signing secret. Required to be a long unique deployment secret. The code has an insecure fallback. |
-| `MONGODB_URI` | Attempts a MongoDB connection, but current controllers still use memory. |
+| `server/config/serviceAccountKey.json` | Server-only Firebase service-account credential used for Cloud Firestore. The file must remain untracked. |
 | `PORT` | Documented in env but ignored by `server.ts`, which uses port 3000. |
 | `OPENAI_API_KEY`, `APP_URL` | Present in example configuration but unused by current source. |
 
@@ -153,12 +153,12 @@ Copy `.env.example` to `.env.local`; do not commit `.env.local`. The Express ser
 
 These are factual current-state findings, not features to rely on:
 
-1. **No durable application data.** Restarting loses registered users, uploaded materials, generated quizzes, paths, attempts and chat. Mongo schemas/connection do not change that.
+1. **Only user/profile data is currently persisted in Firestore.** Courses, RAG materials, quizzes, paths, attempts, and chat remain in the local cache until their controllers are migrated.
 2. **Privilege escalation on registration.** Public registration accepts `role: 'Admin'`. A production build must ignore this field and establish admins through a trusted workflow.
 3. **Insecure default JWT secret.** The fallback secret and example value must be removed/rotated for deployment; require `JWT_SECRET` at startup.
 4. **Authorization is incomplete.** Authenticated users can delete any material ID. Materials, courses and quiz contents are readable without authentication; quiz answers are exposed by GET endpoints.
 5. **File-format claim exceeds implementation.** PDF/DOCX/PPTX buffers are UTF-8 decoded, not parsed with a PDF/Office parser. Binary uploads will create poor or meaningless RAG text.
-6. **Admin metrics mix live and fixed data.** Several dashboard/analytics values are hard-coded; labels such as “MongoDB Atlas” and “iGOT Connected” can be displayed while the app is using fallback mode.
+6. **Admin metrics mix live and fixed data.** Several dashboard/analytics values are hard-coded and should not be treated as authoritative production reporting.
 7. **iGOT integration is unverified.** It assumes a `/courses` endpoint and a response shape; credentials and a real contract are required before calling it a production integration.
 8. **No test suite.** Type checking is the available automated verification; add API, permission, persistence and UI tests before deployment.
 
@@ -166,7 +166,7 @@ These are factual current-state findings, not features to rely on:
 
 - Start with `src/services/api.ts` and `server/routes/apiRoutes.ts`: they show the client/server contract.
 - Keep type shapes in `src/types/index.ts` synchronized with controller responses.
-- Add a real persistence repository layer before changing controllers to MongoDB; do not merely connect Mongoose.
+- Keep Firebase service-account credentials server-side and use Firebase security rules to restrict direct client access.
 - Preserve the fallback paths unless the product is intentionally made Gemini/iGOT-only.
 - Treat user-uploaded material and AI output as untrusted. Add ownership checks, file-type parsing/scanning, rate limiting and output validation.
 - When adding an authenticated route, enforce the policy on the server; `ProtectedRoute` is UX, not security.

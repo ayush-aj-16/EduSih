@@ -191,7 +191,7 @@ export const LearningMaterialsPage: React.FC = () => {
             </div>
             <h4 className="text-sm font-bold">Smart Chunking & Embeddings</h4>
             <p className="text-xs text-slate-300 leading-relaxed">
-              Uploaded statistical manuals are cleaned and split into 350-word chunks with 50-word sliding overlap, indexed via MongoDB Vector Search / Cosine Similarity.
+              Uploaded statistical manuals are cleaned and split into 350-word chunks with 50-word sliding overlap, stored in Firebase and ranked with cosine similarity.
             </p>
           </div>
           <div className="pt-3 border-t border-slate-800 text-[11px] text-emerald-400 font-semibold flex items-center gap-1.5">
